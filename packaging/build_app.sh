@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "Integral Studio.app" in this folder from the two projects beside it.
+# Build Classic and Retro from one snapshot of both sibling projects.
 #
 #     packaging/build_app.sh
 #
@@ -9,10 +9,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PYTHON_BIN="${PYTHON_BIN:-$HOME/.venvs/integral-calculator/bin/python}"
-CALCULATOR="$(cd ../Integral-Calculator && pwd)"
+CALCULATOR="$PWD/../Integral-Calculator"
 FRICAS="${INTEGRAL_CALCULATOR_FRICAS_RUNTIME:-$CALCULATOR/python/build/fricas-wheel/runtime}"
 APP="dist/Integral Studio.app"
-FINISHED="$PWD/Integral Studio.app"
+OUTPUT="${STUDIO_OUTPUT:-$PWD}"
 WEBENGINE="Contents/Frameworks/PySide6/Qt/lib/QtWebEngineCore.framework"
 export APP_VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' studio_window.py)"
 export PYTHONDONTWRITEBYTECODE=1
@@ -23,7 +23,12 @@ if ! compgen -G "$FRICAS/sage_wheels/lib/fricas/target/*/bin/FRICASsys" >/dev/nu
 fi
 rm -rf dist
 
-"$PYTHON_BIN" packaging/collect.py
+if [[ "${STUDIO_USE_SNAPSHOT:-0}" == 1 ]]; then
+    test -f build/sources/SOURCES.json
+    test -f build/sources/canvas/web/engine.zip
+else
+    "$PYTHON_BIN" packaging/collect.py
+fi
 # Without the calculator's folder first, its own copy of numpy is not found.
 PYTHONPATH="$PWD/build/sources/calculator/python" \
     "$PYTHON_BIN" -m PyInstaller --clean --noconfirm --log-level WARN \
@@ -57,21 +62,37 @@ find "$APP" \( -name '.DS_Store' -o -name '._*' \) -delete 2>/dev/null || true
 # signature does not allow.
 signing="$(mktemp -d "${TMPDIR:-/tmp}/integral-studio-sign.XXXXXX")"
 trap 'chmod -R u+w "$signing" 2>/dev/null; rm -rf "$signing"' EXIT
-signed="$signing/Integral Studio.app"
-ditto --norsrc "$APP" "$signed"
-xattr -cr "$signed"
-codesign --force --deep --sign - "$signed"
-codesign --verify --deep --strict "$signed"
-# Only now does the earlier app make way, and only if nobody is using it.
-while pgrep -qf "^$FINISHED/Contents/MacOS/"; do
-    echo "Waiting until Integral Studio is closed..."
-    sleep 5
+mkdir -p "$OUTPUT"
+for edition in Classic Retro; do
+    name="Integral Studio"
+    if [[ "$edition" == Retro ]]; then
+        name="Integral Studio Retro"
+    fi
+    signed="$signing/$name.app"
+    ditto --norsrc "$APP" "$signed"
+    plist="$signed/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Add :StudioEdition string $edition" "$plist"
+    if [[ "$edition" == Retro ]]; then
+        /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.peichili.integralstudio.retro" "$plist"
+        /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$plist"
+        /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$plist"
+    fi
+    xattr -cr "$signed"
+    codesign --force --deep --sign - "$signed"
+    codesign --verify --deep --strict "$signed"
+    finished="$OUTPUT/$name.app"
+    while pgrep -qf "^$finished/Contents/MacOS/"; do
+        echo "Waiting until $name is closed..."
+        sleep 5
+    done
+    if [[ -e "$finished" ]]; then
+        backup="$(mktemp -d "$PWD/build/previous-app.XXXXXX")"
+        mv "$finished" "$backup/"
+    fi
+    ditto --norsrc "$signed" "$finished"
+    # Prevent Qt adding Versions/Resources on startup and breaking the signature.
+    chmod 0555 "$finished/$WEBENGINE/Versions"
+    codesign --verify --deep --strict "$finished"
+    echo "Built $finished, version $APP_VERSION"
 done
-[[ -d "$FINISHED/$WEBENGINE/Versions" ]] && chmod u+w "$FINISHED/$WEBENGINE/Versions"
-rm -rf "$FINISHED"
-ditto --norsrc "$signed" "$FINISHED"
-# Qt makes the empty folder again at the first start, unless it cannot.
-chmod 0555 "$FINISHED/$WEBENGINE/Versions"
-codesign --verify --deep --strict "$FINISHED"
 rm -rf dist build/pyinstaller
-echo "Built $FINISHED, version $APP_VERSION, $(du -sh "$FINISHED" | cut -f1)"

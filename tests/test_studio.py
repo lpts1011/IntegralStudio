@@ -50,6 +50,10 @@ class StudioTests(unittest.TestCase):
             found = json.loads(report.read_text())
         self.assertTrue(found["passed"], found.get("error"))
         self.assertEqual(done.returncode, 0)
+        self.assertEqual(found["integral_comparison"], ["100"] * 4)
+        self.assertEqual(found["canvas_critical"], "100")
+        self.assertIn("Si", found["canvas_oscillatory"])
+        self.assertIn("0.333333333333", found["canvas_fallback"])
         self.assertEqual(found["canvas_engines"], "SymPy, Rubi rules, FriCAS, Giac (KhiCAS)")
 
     def test_the_mode_and_the_sheet_come_back_after_a_quick_quit(self):
