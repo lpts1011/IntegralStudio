@@ -5,7 +5,7 @@ One Mac app with two modes, switched at the top left or with ⌘1 and ⌘2:
 ![Canvas mode in three columns: a slider for a, a circle, a line and a cosine; the circle's special points with exact coordinates such as (3√2/2, 3√2/2); and an integral with its exact value, shaded area and steps](docs/images/canvas-mode.png)
 
 - **Integral** is [Integral Calculator](https://github.com/lpts1011/Integral-Calculator): one integral at a time, with exact answers, steps, graph and animation.
-- **Canvas** is IntegralCanvas: a graphing sheet with functions, equations, sliders and integrals. Click a curve for its zeros, turning points and intersections, with exact coordinates where there are any.
+- **Canvas** is IntegralCanvas: a graphing sheet with functions, derivatives, equations, slope fields, sliders and integrals. Click a curve for its zeros, turning points and intersections, with exact coordinates where there are any.
 
 **Open in Canvas** and **Open in Integral**, at the top right, take an integral from one mode to the other. ⌘S, ⌘K and the menus act on the mode that is shown.
 
@@ -15,7 +15,7 @@ Both use the same engines: SymPy, the Rubi rules, FriCAS and Giac. What stands i
 
 ## Download for Apple silicon · macOS 13 or later
 
-[Download Integral Studio v1.2](https://github.com/lpts1011/IntegralStudio/releases/download/v1.2/IntegralStudio-v1.2-macOS-arm64.zip), or see [Releases](https://github.com/lpts1011/IntegralStudio/releases/latest).
+[Download Integral Studio v1.3](https://github.com/lpts1011/IntegralStudio/releases/download/v1.3/IntegralStudio-v1.3-macOS-arm64.zip), or see [Releases](https://github.com/lpts1011/IntegralStudio/releases/latest).
 
 Unzip the archive and open `Integral Studio.app`. The build is ad hoc signed and has not been notarized by Apple.
 
@@ -42,7 +42,7 @@ export STUDIO_CANVAS="$PWD/build/sources/canvas"
 
 ## Build and test
 
-The [complete v1.2 source bundle](https://github.com/lpts1011/IntegralStudio/releases/download/v1.2/IntegralStudio-v1.2-sources.zip) includes the Studio code and the exact Calculator and Canvas build inputs, including the updated integration engine and offline browser assets. Run these commands from the extracted Studio folder with Python 3.14 and the macOS command-line tools installed.
+The [complete v1.3 source bundle](https://github.com/lpts1011/IntegralStudio/releases/download/v1.3/IntegralStudio-v1.3-sources.zip) includes the Studio code and the exact Calculator and Canvas build inputs, including the updated integration engine and offline browser assets. Run these commands from the extracted Studio folder with Python 3.14 and the macOS command-line tools installed.
 
 ```sh
 python3.14 -m venv ~/.venvs/integral-calculator
