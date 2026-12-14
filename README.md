@@ -2,10 +2,10 @@
 
 One Mac app with two modes, switched at the top left or with ⌘1 and ⌘2:
 
-![Canvas mode in the Classic edition: a slider for a, a sine curve, a circle with its zeros, turning points and intersections marked, and an integral with its exact value, shaded area and steps](docs/images/canvas-mode.png)
+![Canvas mode in the Classic edition, in three columns: a slider for a, a circle, a line and a cosine; the circle's special points with exact coordinates such as (3√2/2, 3√2/2); and an integral with its exact value, shaded area and steps](docs/images/canvas-mode.png)
 
 - **Integral** is [Integral Calculator](https://github.com/lpts1011/Integral-Calculator): one integral at a time, with exact answers, steps, graph and animation.
-- **Canvas** is IntegralCanvas: a graphing sheet with functions, equations, sliders and integrals.
+- **Canvas** is IntegralCanvas: a graphing sheet with functions, equations, sliders and integrals. Click a curve for its zeros, turning points and intersections, with exact coordinates where there are any.
 
 Both use the same engines: SymPy, the Rubi rules, FriCAS and Giac. What stands in one mode stays there while you use the other. The app works offline, and everything stays on your computer.
 
@@ -19,8 +19,8 @@ Choose one edition from [Releases](https://github.com/lpts1011/IntegralStudio/re
 
 | Edition | Appearance | Application |
 |---|---|---|
-| [Classic](https://github.com/lpts1011/IntegralStudio/releases/download/v1.0/IntegralStudio-Classic-v1.0-macOS-arm64.zip) | Silver controls and a navy mode bar | `Integral Studio.app` |
-| [Retro](https://github.com/lpts1011/IntegralStudio/releases/download/v1.0/IntegralStudio-Retro-v1.0-macOS-arm64.zip) | Warm gray controls, inset buttons and a dark blue title plate | `Integral Studio Retro.app` |
+| [Classic](https://github.com/lpts1011/IntegralStudio/releases/download/v1.1/IntegralStudio-Classic-v1.1-macOS-arm64.zip) | Silver controls and a navy mode bar | `Integral Studio.app` |
+| [Retro](https://github.com/lpts1011/IntegralStudio/releases/download/v1.1/IntegralStudio-Retro-v1.1-macOS-arm64.zip) | Warm gray controls, inset buttons and a dark blue title plate | `Integral Studio Retro.app` |
 
 Unzip the archive and open the app. The builds are ad hoc signed and have not been notarized by Apple. Quit one edition before opening the other, as they use the same sheet and settings.
 
@@ -47,7 +47,7 @@ STUDIO_EDITION=Retro ~/.venvs/integral-calculator/bin/python integral_studio.py
 
 ## Build and test
 
-The [complete v1.0 source bundle](https://github.com/lpts1011/IntegralStudio/releases/download/v1.0/IntegralStudio-v1.0-sources.zip) includes the Studio code and the exact Calculator and Canvas build inputs, including the updated integration engine and offline browser assets. Run these commands from the extracted Studio folder with Python 3.14 and the macOS command-line tools installed.
+The [complete v1.1 source bundle](https://github.com/lpts1011/IntegralStudio/releases/download/v1.1/IntegralStudio-v1.1-sources.zip) includes the Studio code and the exact Calculator and Canvas build inputs, including the updated integration engine and offline browser assets. Run these commands from the extracted Studio folder with Python 3.14 and the macOS command-line tools installed.
 
 ```sh
 python3.14 -m venv ~/.venvs/integral-calculator
