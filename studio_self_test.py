@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import traceback
 from pathlib import Path
@@ -234,6 +235,105 @@ class Check:
         if self.window.mode != CANVAS or self.script("sheet.lines[0].latex") != "a=2":
             raise AssertionError("the sheet was lost")
 
+    def solved_in_integral(self, before) -> str:
+        calculator = self.window.calculator
+        self.wait(
+            lambda: (
+                calculator.last_record is not before and not calculator.calculator.worker_running
+            ),
+            40,
+            "Integral",
+        )
+        return str(calculator.last_record.get("raw"))
+
+    def exchange(self) -> None:
+        """One integral goes from Canvas to Integral and back, and another the other way."""
+        from studio_window import CANVAS, INTEGRAL
+
+        window, tab = self.window, self.window.calculator.calculator
+        self.script("sheet.select(sheet.lines[0].id); 1")
+        self.wait(lambda: not window.open_button.isEnabled(), 5, "nothing to open")
+        self.script(
+            r"sheet.insert(sheet.lines[0].id, 'f\\left(x\\right)=x^2+1');"
+            r"sheet.select(sheet.insert(sheet.lines.at(-1).id, '\\int_0^{a}f\\left(x\\right)\\,dx').id); 1"
+        )
+        self.wait(window.open_button.isEnabled, 10, "an integral to open")
+        lines = self.script("sheet.lines.length")
+        before = window.calculator.last_record
+        window.open_button.click()
+        self.wait(lambda: window.mode == INTEGRAL, 5, "Integral mode")
+        if (raw := self.solved_in_integral(before)) != "14/3":
+            raise AssertionError(f"from Canvas: {raw}")
+        window.open_action.trigger()
+        self.wait(lambda: window.mode == CANVAS, 5, "Canvas mode")
+        time.sleep(0.3)
+        if self.script("sheet.lines.length") != lines:
+            raise AssertionError("going back added a line")
+        # b is new on the sheet and gets a slider; a is 2 there already.
+        for function, values, wanted, added in (
+            ("b*sin(1/x)/x", "b=3", "", 2),
+            ("a*x^2", "a=5", "5/3", 1),
+        ):
+            window.set_mode(INTEGRAL)
+            tab.set_variable_text("x")
+            tab.set_function_text(function)
+            tab.set_parameter_text(values)
+            tab.lower.set_text("0")
+            tab.upper.set_text("1")
+            # No integral is selected there now.
+            lines = self.script("sheet.select(sheet.lines[0].id); sheet.lines.length")
+            window.open_button.click()
+            self.script_until(f"sheet.lines.length === {lines + added}", 10, function)
+            state = "solver.state(sheet.selected)"
+            self.script_until(f"{state}?.status === 'done'", 40, function)
+            plain = self.script(f"{state}.result.plain")
+            if wanted and plain != wanted:
+                raise AssertionError(f"{function} in Canvas: {plain}")
+        self.found["exchange"] = plain
+
+    def canvas_menus(self, folder: Path) -> None:
+        """The menus act on Canvas, and an answer reaches the clipboard."""
+        from PySide6.QtGui import QGuiApplication
+
+        import studio_window
+
+        window = self.window
+        actions = {action.text(): action for action in window.canvas_actions}
+        if window.calculator.save_graph_action.isVisible() or not all(
+            action.isVisible() and action.isEnabled() for action in actions.values()
+        ):
+            raise AssertionError("the menus of Canvas")
+        for text, name in (
+            ("History", "history"),
+            ("Math Keyboard", "keyboard"),
+            ("Examples", "examples"),
+            ("Canvas Help", "help"),
+        ):
+            for wanted in ("true", "false"):
+                actions[text].trigger()
+                self.script_until(f"document.getElementById('{name}').open === {wanted}", 5, text)
+        picture = folder / "saved graph.png"
+        picture.unlink(missing_ok=True)
+        ask = studio_window.QFileDialog.getSaveFileName
+        studio_window.QFileDialog.getSaveFileName = lambda *_: (str(picture), "")
+        try:
+            actions["Save Graph…"].trigger()
+            self.wait(lambda: picture.exists() and picture.stat().st_size > 1000, 10, "the graph")
+        finally:
+            studio_window.QFileDialog.getSaveFileName = ask
+        self.script("document.querySelector('.copies button').click(); 1")
+        clipboard = QGuiApplication.clipboard()
+        self.wait(lambda: clipboard.text() == "5/3", 5, "the copied answer")
+        # Undo gives back what New took away.
+        lines = self.script("sheet.lines.length")
+        actions["New Sheet"].trigger()
+        self.script_until("document.getElementById('new-question').open", 5, "New")
+        self.script("document.querySelector('#new-question [value=new]').click(); 1")
+        self.script_until("sheet.isEmpty", 5, "the empty sheet")
+        self.script("document.getElementById('undo').click(); 1")
+        self.script_until(f"sheet.lines.length === {lines}", 5, "Undo")
+        self.found["canvas_menus"] = len(actions)
+
 
 def run(output: str) -> int:
     path = Path(output).resolve()
@@ -244,6 +344,8 @@ def run(output: str) -> int:
         check.integral_mode(path.parent)
         check.canvas_mode(path.parent)
         check.switching()
+        check.exchange()
+        check.canvas_menus(path.parent)
         report = {"passed": True}
     except Exception:
         report["error"] = traceback.format_exc()
@@ -254,7 +356,5 @@ def run(output: str) -> int:
 
         stop_fricas()
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    import os
-
     # Qt's web engine can hang while an invisible program ends.
     os._exit(0 if report["passed"] else 1)

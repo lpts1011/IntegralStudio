@@ -12,9 +12,11 @@ from PySide6.QtCore import (
     QSettings,
     QStandardPaths,
     Qt,
+    QTimer,
     QUrl,
+    Signal,
 )
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication, QKeySequence
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
     QWebEnginePage,
@@ -37,13 +39,13 @@ from PySide6.QtWidgets import (
 )
 
 from canvas_server import CanvasServer
-from canvas_storage import CanvasStorage
-from qt_main_window import IntegralCalculatorWindow
+from canvas_storage import CHOSEN, COPY, CanvasStorage
 from qt_style import stylesheet
+from studio_calculator import StudioCalculator
 from theme_utils import CLASSIC, THEMES
 
 NAME = "Integral Studio"
-VERSION = "1.2"
+VERSION = "1.3"
 INTEGRAL, CANVAS = 0, 1
 MODES = ("Integral", "Canvas")
 # Warm gray, as on old workstations. Both programs have a silver gray of their own.
@@ -94,6 +96,18 @@ body[data-part="summary"], html:has(body[data-part="summary"]) {{ background: {D
 }}
 """
 
+# What the menus offer in Canvas: (menu, text, shortcut, the button of its page).
+CANVAS_ACTIONS = (
+    ("file", "New Sheet", "Ctrl+N", "new"),
+    ("file", "Save Graph…", "Ctrl+S", "save-graph"),
+    ("view", "Show or Hide Steps", "", "fold-steps"),
+    ("view", "History", "Ctrl+Shift+H", "open-history"),
+    ("view", "Math Keyboard", "Ctrl+K", "open-keyboard"),
+    ("help", "Examples", "", "open-examples"),
+    ("help", "Canvas Help", "F1", "open-help"),
+)
+OPEN_IN = ("Open in Canvas", "Open in Integral")
+
 ABOUT = f"""{NAME}
 Version {VERSION}
 
@@ -124,6 +138,9 @@ def _appearance(style: str) -> QWebEngineScript:
 class CanvasPage(QWebEnginePage):
     """Only Canvas itself is shown; there are no links to other pages."""
 
+    # Whether an integral is selected on the sheet.
+    chosen = Signal(bool)
+
     def __init__(
         self, profile: QWebEngineProfile, address: str, storage: CanvasStorage, parent: QWidget
     ):
@@ -138,7 +155,11 @@ class CanvasPage(QWebEnginePage):
         self.scripts().insert(_appearance(CANVAS_STYLE))
 
     def javaScriptConsoleMessage(self, level, message: str, line: int, source: str) -> None:
-        if not self.storage.note(message):
+        if message.startswith(CHOSEN):
+            self.chosen.emit(message == f"{CHOSEN}true")
+        elif message.startswith(COPY):
+            QGuiApplication.clipboard().setText(message[len(COPY) :])
+        elif not self.storage.note(message):
             super().javaScriptConsoleMessage(level, message, line, source)
 
     def acceptNavigationRequest(self, url: QUrl, _kind, main_frame: bool) -> bool:
@@ -152,7 +173,8 @@ class StudioWindow(QMainWindow):
         server: CanvasServer | None = None,
         sheet: Path | None = None,
     ):
-        """`sheet` is the file for what Canvas saves; without it nothing is kept."""
+        """`sheet` is the file for what Canvas saves, and Integral's history is kept beside
+        it; without it nothing is kept."""
         super().__init__()
         self.storage = CanvasStorage(sheet)
         self.settings = settings
@@ -177,10 +199,12 @@ class StudioWindow(QMainWindow):
         looks = QWebEngineProfile.defaultProfile().scripts()
         if not looks.find("studio-appearance"):
             looks.insert(_appearance(CALCULATOR_STYLE))
-        self.calculator = IntegralCalculatorWindow(settings=settings)
+        history = sheet.with_name("integral-history.json") if sheet else None
+        self.calculator = StudioCalculator(settings=settings, history_path=history)
         self.calculator.setWindowFlags(Qt.WindowType.Widget)
         self.canvas = self._build_canvas()
         self.canvas_loaded = False
+        self.canvas_chosen = False
         self.stack = QStackedWidget()
         self.stack.addWidget(self.calculator)
         self.stack.addWidget(self.canvas)
@@ -234,6 +258,11 @@ QPushButton:checked {{
             self.mode_buttons.addButton(button, index)
             row.addWidget(button)
         row.addStretch(1)
+        self.open_button = QPushButton()
+        self.open_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.open_button.clicked.connect(self.open_in_other_mode)
+        row.addWidget(self.open_button)
+        row.addSpacing(8)
         row.addWidget(QLabel(NAME))
         self.mode_buttons.idClicked.connect(self.set_mode)
         return bar
@@ -245,7 +274,9 @@ QPushButton:checked {{
         self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
         self.profile.downloadRequested.connect(self._save_download)
         # Below the view, so that it is gone before its profile.
-        view.setPage(CanvasPage(self.profile, self.server.address, self.storage, view))
+        page = CanvasPage(self.profile, self.server.address, self.storage, view)
+        page.chosen.connect(self._canvas_chosen)
+        view.setPage(page)
         view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         return view
 
@@ -271,6 +302,11 @@ QPushButton:checked {{
             action.triggered.connect(lambda _checked=False, mode=index: self.set_mode(mode))
             mode_menu.addAction(action)
             self.mode_actions.append(action)
+        mode_menu.addSeparator()
+        self.open_action = QAction(self)
+        self.open_action.setShortcut(QKeySequence("Ctrl+Shift+O"))
+        self.open_action.triggered.connect(self.open_in_other_mode)
+        mode_menu.addAction(self.open_action)
         about = QAction(f"About {NAME}", self)
         about.setMenuRole(QAction.MenuRole.AboutRole)
         about.triggered.connect(lambda: QMessageBox.about(self, NAME, ABOUT))
@@ -287,6 +323,16 @@ QPushButton:checked {{
             if action not in (calculator.quit_action, about) and not action.isSeparator()
         ] + [calculator.calculate_action]
         self.resting: list[QAction] = []
+        self.canvas_actions = []
+        firsts = {}
+        for menu_name, text, shortcut, button in CANVAS_ACTIONS:
+            menu = getattr(calculator, f"{menu_name}_menu")
+            first = firsts.setdefault(menu_name, menu.actions()[0])
+            action = QAction(text, self)
+            action.setShortcut(QKeySequence(shortcut))
+            action.triggered.connect(lambda _checked=False, name=button: self._press(name))
+            menu.insertAction(first, action)
+            self.canvas_actions.append(action)
 
     # ---- modes ----
 
@@ -309,11 +355,83 @@ QPushButton:checked {{
             for action in self.resting:
                 action.setEnabled(True)
             self.resting = []
+        # Each mode has its own entries in the menus.
+        for action in self.calculator_actions:
+            action.setVisible(mode == INTEGRAL)
+        for action in self.canvas_actions:
+            action.setVisible(mode == CANVAS)
+            action.setEnabled(mode == CANVAS)
+        self.open_button.setText(OPEN_IN[mode])
+        self.open_action.setText(OPEN_IN[mode])
+        self._show_open()
         (self.canvas if mode == CANVAS else self.calculator.calculator).setFocus()
         # Windows of the calculator belong to its mode.
         keyboard = self.calculator.math_keyboard
         if mode == CANVAS and keyboard is not None and keyboard.isVisible():
             self.calculator.math_keyboard_action.setChecked(False)
+
+    def _press(self, name: str) -> None:
+        """A button of Canvas's page."""
+        self.canvas.page().runJavaScript(f"document.getElementById({json.dumps(name)})?.click()")
+
+    # ---- one integral in both modes ----
+
+    def _canvas_chosen(self, chosen: bool) -> None:
+        self.canvas_chosen = chosen
+        self._show_open()
+
+    def _show_open(self) -> None:
+        possible = self.mode == INTEGRAL or self.canvas_chosen
+        tip = {
+            INTEGRAL: "Put this integral on the sheet",
+            CANVAS: "Solve the selected integral in Integral mode"
+            if possible
+            else "Select an integral on the sheet first",
+        }[self.mode]
+        for item in (self.open_button, self.open_action):
+            item.setEnabled(possible)
+            item.setToolTip(tip)
+
+    def open_in_other_mode(self) -> None:
+        if self.mode == CANVAS:
+            self.canvas.page().runJavaScript(
+                "JSON.stringify(window.chosenIntegral?.() ?? null)", self._open_in_integral
+            )
+            return
+        request = self.calculator.chosen_integral()
+        if request is None:
+            self.calculator.status_label.setText("Enter an integral that can be read first.")
+            return
+        self.set_mode(CANVAS)
+        code = f"openIntegral({json.dumps(request)}); 1"
+        if (before := self.calculator.came_from_canvas()) is not None:
+            # Going back with the same integral adds no second line, however it is written.
+            same = json.dumps(json.dumps(before, separators=(",", ":"), ensure_ascii=False))
+            code = f"if (JSON.stringify(chosenIntegral()) !== {same}) {code}"
+        self._when_canvas_is_ready(code)
+
+    def _open_in_integral(self, text: str | None) -> None:
+        request = json.loads(text or "null")
+        if request and self.mode == CANVAS:
+            self.set_mode(INTEGRAL)
+            self.calculator.open_integral(request)
+
+    def _when_canvas_is_ready(self, code: str) -> None:
+        """Runs code in the page once its lines have been read: the first time it is
+        still loading."""
+
+        def answer(ready) -> None:
+            if ready:
+                self.canvas.page().runJavaScript(code)
+            else:
+                QTimer.singleShot(100, ask)
+
+        def ask() -> None:
+            self.canvas.page().runJavaScript(
+                "document.body?.dataset.engine === 'ready' && window.sheetIsRead === true", answer
+            )
+
+        ask()
 
     # ---- files and settings ----
 
