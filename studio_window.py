@@ -44,7 +44,7 @@ from studio_paths import retro_edition
 from theme_utils import CLASSIC, THEMES
 
 NAME = "Integral Studio"
-VERSION = "1.0.1"
+VERSION = "1.1"
 RETRO = retro_edition()
 EDITION = "Retro" if RETRO else "Classic"
 INTEGRAL, CANVAS = 0, 1
