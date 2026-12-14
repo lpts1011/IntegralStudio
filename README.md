@@ -2,10 +2,16 @@
 
 One Mac app with two modes, switched at the top left or with ⌘1 and ⌘2:
 
+![Canvas mode in the Classic edition: a slider for a, a sine curve, a circle with its zeros, turning points and intersections marked, and an integral with its exact value, shaded area and steps](docs/images/canvas-mode.png)
+
 - **Integral** is [Integral Calculator](https://github.com/lpts1011/Integral-Calculator): one integral at a time, with exact answers, steps, graph and animation.
 - **Canvas** is IntegralCanvas: a graphing sheet with functions, equations, sliders and integrals.
 
 Both use the same engines: SymPy, the Rubi rules, FriCAS and Giac. What stands in one mode stays there while you use the other. The app works offline, and everything stays on your computer.
+
+![Integral mode in the Retro edition: the integral of e^(−x) sin(3x) from 0 to π with its exact result, confirmed by FriCAS, the graph and the worked steps](docs/images/integral-mode.png)
+
+*Canvas mode in the Classic edition, and Integral mode in the Retro edition.*
 
 ## Download for Apple silicon · macOS 13 or later
 
