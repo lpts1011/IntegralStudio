@@ -7,9 +7,16 @@ One Mac app with two modes, switched at the top left or with ⌘1 and ⌘2:
 
 Both use the same engines: SymPy, the Rubi rules, FriCAS and Giac. What stands in one mode stays there while you use the other. The app works offline, and everything stays on your computer.
 
-## Start it
+## Download for Apple silicon · macOS 13 or later
 
-Open `Integral Studio.app`. It needs an Apple silicon Mac with macOS 13 or later. It is signed for this computer only, so on another Mac the first start needs right-click → **Open**.
+Choose one edition from [Releases](https://github.com/lpts1011/IntegralStudio/releases/latest). Both include Integral and Canvas, with the same four local engines.
+
+| Edition | Appearance | Application |
+|---|---|---|
+| [Classic](https://github.com/lpts1011/IntegralStudio/releases/download/v1.0/IntegralStudio-Classic-v1.0-macOS-arm64.zip) | Silver controls and a navy mode bar | `Integral Studio.app` |
+| [Retro](https://github.com/lpts1011/IntegralStudio/releases/download/v1.0/IntegralStudio-Retro-v1.0-macOS-arm64.zip) | Warm gray controls, inset buttons and a dark blue title plate | `Integral Studio Retro.app` |
+
+Unzip the archive and open the app. The builds are ad hoc signed and have not been notarized by Apple. Quit one edition before opening the other, as they use the same sheet and settings.
 
 Canvas saves its sheet as you work, in `~/Library/Application Support/Peichi Li/Integral Studio/canvas.json`. What was saved by IntegralCanvas in a browser is not taken over.
 
@@ -23,21 +30,36 @@ Canvas saves its sheet as you work, in `~/Library/Application Support/Peichi Li/
 | `canvas_storage.py` | The file with Canvas's sheet |
 | `studio_self_test.py` | Uses both modes without a visible window |
 
-The two programs are not copied into this project. From the source, they are used from `../Integral-Calculator` and `../IntegralCanvas`:
+For development, Studio reads the sibling checkouts `../Integral-Calculator` and `../IntegralCanvas`. With the release source bundle, use the included snapshots instead:
 
 ```sh
+export STUDIO_CALCULATOR="$PWD/build/sources/calculator/python"
+export STUDIO_CANVAS="$PWD/build/sources/canvas"
 ~/.venvs/integral-calculator/bin/python integral_studio.py
+STUDIO_EDITION=Retro ~/.venvs/integral-calculator/bin/python integral_studio.py
 ```
 
 ## Build and test
 
+The [complete v1.0 source bundle](https://github.com/lpts1011/IntegralStudio/releases/download/v1.0/IntegralStudio-v1.0-sources.zip) includes the Studio code and the exact Calculator and Canvas build inputs, including the updated integration engine and offline browser assets. Run these commands from the extracted Studio folder with Python 3.14 and the macOS command-line tools installed.
+
 ```sh
+python3.14 -m venv ~/.venvs/integral-calculator
+export PYTHON_BIN="$HOME/.venvs/integral-calculator/bin/python"
+"$PYTHON_BIN" -m pip install -r build/sources/calculator/python/requirements-ci.txt pyinstaller==6.21.0
+"$PYTHON_BIN" -m pip install --no-deps passagemath-giac==10.8.16
+export INTEGRAL_CALCULATOR_FRICAS_RUNTIME="$PWD/build/fricas-runtime"
+"$PYTHON_BIN" -m pip install --no-deps --target "$INTEGRAL_CALCULATOR_FRICAS_RUNTIME" passagemath-fricas==10.8.16 passagemath-ecl==10.8.16
+export STUDIO_CALCULATOR="$PWD/build/sources/calculator/python"
+export STUDIO_CANVAS="$PWD/build/sources/canvas"
+
 ~/.venvs/integral-calculator/bin/python -m unittest discover -s tests
-packaging/build_app.sh
-"Integral Studio.app/Contents/MacOS/Integral Studio" --self-test /tmp/report.json
+STUDIO_USE_SNAPSHOT=1 packaging/build_app.sh
+"Integral Studio.app/Contents/MacOS/Integral Studio" --self-test /tmp/classic.json
+"Integral Studio Retro.app/Contents/MacOS/Integral Studio" --self-test /tmp/retro.json
 ```
 
-The build works on copies in `build/sources`, so the two projects are never changed. To bring a new version of either program into the app, build again. `SOURCES.json` in the app says which commits it holds.
+When building from both sibling Git checkouts, omit `STUDIO_USE_SNAPSHOT` to refresh `build/sources` from the working trees. The app records their base commits and local-change flags in `Contents/Resources/SOURCES.json`.
 
 ## License
 

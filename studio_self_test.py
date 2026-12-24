@@ -13,7 +13,7 @@ class Check:
         from PySide6.QtWidgets import QApplication
 
         from qt_style import configure_application
-        from studio_window import NAME, StudioWindow
+        from studio_window import EDITION, NAME, StudioWindow
 
         self.app = QApplication.instance() or QApplication(["self-test"])
         configure_application(self.app)
@@ -24,7 +24,7 @@ class Check:
         self.window = StudioWindow(settings=None, server=CanvasServer(port=0))
         self.window.resize(1440, 930)
         self.window.show()
-        self.found: dict[str, object] = {}
+        self.found: dict[str, object] = {"edition": EDITION}
 
     def wait(self, ready, seconds: float, what: str):
         end = time.monotonic() + seconds
@@ -70,6 +70,10 @@ class Check:
         self.wait(lambda: tab.function.get_text() is not None, 10, "the editor")
         for name, function, lower, upper, wanted in (
             ("definite", "x^2", "0", "1", "1/3"),
+            ("critical", "x^(-99/100)", "0", "1", "100"),
+            ("oscillatory", "sin(1/x)/x", "0", "1", "Si(1)"),
+            ("slow_decay", "exp(-x/10000000000)", "0", "inf", "10000000000"),
+            ("divergent", "1/x", "-1", "1", ""),
             ("fricas_or_giac", "sqrt(tan(x))", "", "", "log"),
         ):
             before = calculator.last_record
@@ -79,13 +83,32 @@ class Check:
             tab.calculate()
             record = self.wait(
                 lambda before=before: (
-                    calculator.last_record if calculator.last_record is not before else None
+                    calculator.last_record
+                    if calculator.last_record is not before and not tab.worker_running
+                    else None
                 ),
                 40,
                 name,
             )
             if wanted not in str(record.get("raw")):
                 raise AssertionError(f"{name}: {record.get('raw')}")
+            if name == "slow_decay" and record["analysis"]["convergence"] != "convergent":
+                raise AssertionError(record["analysis"])
+            if name == "divergent":
+                if record["raw_type"] != "divergent" or record["principal_value"]["raw"] != "0":
+                    raise AssertionError("1/x: expected divergence and principal value zero")
+                self.found["integral_principal_value"] = "0"
+            if name == "critical":
+                if record["raw"] != "100":
+                    raise AssertionError(record["raw"])
+                tab.compare_engines()
+                self.wait(lambda: not tab.worker_running, 35, "engine comparison")
+                dialog = next(iter(tab.m_setComparisons))
+                answers = [dialog.table.item(row, 1).text() for row in range(4)]
+                if answers != ["100"] * 4 or "4 engines agree" not in dialog.summary.text():
+                    raise AssertionError((answers, dialog.summary.text()))
+                self.found["integral_comparison"] = answers
+                dialog.close()
             if name == "definite":
                 state = self.wait(
                     lambda record=record: (record.get("fricas_check") or {}).get("state"),
@@ -95,7 +118,10 @@ class Check:
                 if state != "agrees":
                     raise AssertionError(f"FriCAS: {state}")
             self.found[f"integral_{name}"] = str(record.get("raw"))[:60]
-            self.picture(folder / f"integral_{name}.png")
+            if name == "divergent":
+                self.found["integral_divergent"] = record["raw_type"]
+            if name in ("critical", "definite", "fricas_or_giac"):
+                self.picture(folder / f"integral_{name}.png")
 
     def canvas_mode(self, folder: Path) -> None:
         from studio_window import CANVAS
@@ -107,6 +133,11 @@ class Check:
         engine = self.script_until("document.getElementById('engine').textContent", 40, "engine")
         if engine != "Engine: Integral Calculator":
             raise AssertionError(engine)
+        background = self.script("getComputedStyle(document.body).getPropertyValue('--bg').trim()")
+        expected = "#b8b6ad" if self.found["edition"] == "Retro" else "#c0c0c0"
+        if background != expected or self.window.calculator.theme["bg"] != expected:
+            raise AssertionError(f"Edition palette: {background}, {self.window.calculator.theme}")
+        self.found["palette"] = background
         self.window.canvas.setFocus()
         self.script(
             "document.querySelector('#lines math-field')"
@@ -129,26 +160,79 @@ class Check:
         self.found["canvas_engines"] = self.script("document.getElementById('engine').title")
         self.found["canvas_lines"] = self.script("JSON.stringify(sheet.lines.map((l) => l.latex))")
         self.picture(folder / "canvas.png")
+        self.check_canvas_engine()
+
+    def check_canvas_engine(self):
+        """Run the same near-critical integral through Canvas and compare its engines."""
+        self.script(
+            r"sheet.insert(sheet.lines.at(-1).id, '\\int_0^1 x^{-99/100}\\,dx');"
+            "sheet.select(sheet.lines.at(-1).id); 1"
+        )
+        state = "solver.state(sheet.lines.at(-1).id)"
+        self.script_until(f"['done','failed'].includes({state}?.status)", 40, "Canvas power")
+        exact = self.script(f"{state}?.result?.model?.exact?.latex")
+        if exact != "100":
+            raise AssertionError(self.script(f"JSON.stringify({state})")[:500])
+        self.found["canvas_critical"] = exact
+        self.script("solver.compare(sheet.lines.at(-1).id, 'engines'); 1")
+        comparison = "solver.comparison(sheet.lines.at(-1).id)"
+        self.script_until(f"['done','failed'].includes({comparison}?.status)", 50, "comparison")
+        result = json.loads(self.script(f"JSON.stringify({comparison})"))
+        rows = result.get("table", {}).get("rows", [])
+        if len(rows) != 4 or any(row[1:3] != ["100", "verified"] for row in rows):
+            raise AssertionError(result)
+        self.found["canvas_comparison"] = rows
+        self.script("solver.closeComparison(sheet.lines.at(-1).id); 1")
+        self.script(
+            r"sheet.insert(sheet.lines.at(-1).id, '\\int_0^1 \\frac{\\sin(1/x)}{x}\\,dx');"
+            "sheet.select(sheet.lines.at(-1).id); 1"
+        )
+        self.script_until(f"['done','failed'].includes({state}?.status)", 40, "Canvas wave")
+        wave = self.script(f"{state}?.result?.model?.exact?.latex")
+        if not wave or "Si" not in wave:
+            raise AssertionError(self.script(f"JSON.stringify({state})")[:500])
+        numeric = self.script(f"{state}?.result?.model?.result?.latex")
+        if "0.624713256428" not in numeric or r"\pm 0" in numeric:
+            raise AssertionError(numeric)
+        self.found["canvas_oscillatory"] = wave
+        self.check_fallback()
+
+    def check_fallback(self):
+        """Exercise the spare worker directly without forcing a 20-second timeout."""
+        engine = self.window.server.engine
+        worker = engine.start()
+        try:
+            started = engine.call(
+                worker, "start", [{"function": "x^2", "lower": "0", "upper": "1"}]
+            )
+            context = started["value"]["context"]
+            reply = engine.call(worker, "fallback", [context, "exact", True])
+            answer = reply["value"]["model"]["result"]["latex"]
+            if "0.333333333333" not in answer:
+                raise AssertionError(reply)
+            self.found["canvas_fallback"] = answer
+        finally:
+            engine.stop(worker)
 
     def switching(self) -> None:
         from studio_window import CANVAS, INTEGRAL
 
         calculator = self.window.calculator
         titles = [action.text().replace("&", "") for action in self.window.menuBar().actions()]
-        if titles != ["Mode", "File", "View", "Help"] or calculator.menuBar().isNativeMenuBar():
+        if titles != ["Mode", "File", "View", "Help"] or calculator.menuWidget() is not None:
             raise AssertionError(f"menus: {titles}")
         if calculator.calculate_action.isEnabled():
             raise AssertionError("the calculator's shortcuts are awake in Canvas")
         started = time.monotonic()
-        self.window.set_mode(INTEGRAL)
+        self.window.mode_actions[INTEGRAL].trigger()
         self.app.processEvents()
         self.found["switch_ms"] = round((time.monotonic() - started) * 1000)
         if not calculator.calculate_action.isEnabled():
             raise AssertionError("the calculator's shortcuts still rest")
         if "tan" not in calculator.calculator.get_function_text():
             raise AssertionError("the integral was lost")
-        self.window.set_mode(CANVAS)
-        if self.script("sheet.lines[0].latex") != "a=2":
+        self.window.mode_actions[CANVAS].trigger()
+        if self.window.mode != CANVAS or self.script("sheet.lines[0].latex") != "a=2":
             raise AssertionError("the sheet was lost")
 
 

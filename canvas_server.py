@@ -47,6 +47,18 @@ class CanvasServer:
         self.server.server_close()
 
 
+def _rule_fallback(path, context):
+    """Canvas retries the rule stage on a spare worker after an exact timeout."""
+    import calculation
+    import integral_dispatcher as dispatcher
+    import rule_answers
+
+    rules = dispatcher._RulesBeside([], context, rule_answers.SECONDS, None)
+    if not context["lower"]:
+        return dispatcher._own_antiderivative(rules, calculation.no_closed_form(context))
+    return dispatcher._own_value(path, context, rules)
+
+
 def run_engine_worker() -> None:
     """What `--engine-worker` does: IntegralCanvas's native_worker on this app's engine."""
     import importlib.util
@@ -57,4 +69,9 @@ def run_engine_worker() -> None:
     sys.modules["native_worker"] = worker
     spec.loader.exec_module(worker)
     sys.argv = [str(path), str(CALCULATOR)]
+    # web_api.fallback expects the browser dispatcher's own_answer entry point.
+    sys.path.insert(0, str(CALCULATOR))
+    import integral_dispatcher
+
+    integral_dispatcher.own_answer = _rule_fallback
     worker.main()

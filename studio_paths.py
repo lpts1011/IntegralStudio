@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import sys
 from pathlib import Path
 
@@ -26,3 +27,11 @@ def engine_command() -> list[str]:
     if FROZEN:
         return [sys.executable, "--engine-worker"]
     return [sys.executable, str(HERE / "integral_studio.py"), "--engine-worker"]
+
+
+def retro_edition() -> bool:
+    """The signed app declares its edition. Source runs default to Classic."""
+    if not FROZEN:
+        return os.environ.get("STUDIO_EDITION") == "Retro"
+    with (Path(sys.executable).parents[1] / "Info.plist").open("rb") as stream:
+        return plistlib.load(stream).get("StudioEdition") == "Retro"

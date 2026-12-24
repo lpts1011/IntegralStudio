@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QStackedWidget,
@@ -38,14 +40,43 @@ from canvas_server import CanvasServer
 from canvas_storage import CanvasStorage
 from qt_main_window import IntegralCalculatorWindow
 from qt_style import stylesheet
+from studio_paths import retro_edition
 from theme_utils import CLASSIC, THEMES
 
 NAME = "Integral Studio"
 VERSION = "1.0"
+RETRO = retro_edition()
+EDITION = "Retro" if RETRO else "Classic"
 INTEGRAL, CANVAS = 0, 1
 MODES = ("Integral", "Canvas")
+DESKTOP_GRAY = "#b8b6ad"
+HIGHLIGHT = "#f5f2e6"
+SHADOW = "#65645e"
+TITLE_BLUE = "#000066"
+PRESSED_GRAY = "#a4a299"
+
+CANVAS_STYLE = f"""
+html body.in-app {{
+    --bg: {DESKTOP_GRAY};
+    --soft: {PRESSED_GRAY};
+    --navy: {TITLE_BLUE};
+    --raised: inset 1px 1px {HIGHLIGHT}, inset -1px -1px #000,
+              inset 2px 2px #d8d5ca, inset -2px -2px {SHADOW};
+    --sunken: inset 1px 1px #000, inset -1px -1px {HIGHLIGHT},
+              inset 2px 2px {SHADOW}, inset -2px -2px #d8d5ca;
+    background-image: conic-gradient(#aaa89f 25%, transparent 0 50%,
+                                    #aaa89f 0 75%, transparent 0);
+    background-size: 2px 2px;
+}}
+.in-app .toolbar {{ background: var(--bg); }}
+.in-app .titlebar {{
+    border: 1px solid;
+    border-color: {HIGHLIGHT} #000 #000 {HIGHLIGHT};
+}}
+"""
+
 ABOUT = f"""{NAME}
-Version {VERSION}
+Version {VERSION} · {EDITION}
 
 Two programs in one window:
 Integral – Integral Calculator, one integral at a time.
@@ -72,6 +103,17 @@ class CanvasPage(QWebEnginePage):
         script.setSourceCode(storage.script())
         self.scripts().insert(script)
 
+        if RETRO:
+            appearance = QWebEngineScript()
+            appearance.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+            appearance.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+            appearance.setSourceCode(
+                "{ const style = document.createElement('style');"
+                f"style.textContent = {json.dumps(CANVAS_STYLE)};"
+                "document.head.appendChild(style); }"
+            )
+            self.scripts().insert(appearance)
+
     def javaScriptConsoleMessage(self, level, message: str, line: int, source: str) -> None:
         if not self.storage.note(message):
             super().javaScriptConsoleMessage(level, message, line, source)
@@ -94,6 +136,21 @@ class StudioWindow(QMainWindow):
         self.server = server or CanvasServer()
         self.setWindowTitle(NAME)
 
+        if RETRO:
+            # All Calculator components in this process use the Studio palette.
+            THEMES[CLASSIC].update(
+                bg=DESKTOP_GRAY,
+                panel=DESKTOP_GRAY,
+                button_bg=DESKTOP_GRAY,
+                menu_bg=DESKTOP_GRAY,
+                accent=TITLE_BLUE,
+                accent_soft=PRESSED_GRAY,
+                bevel_light=HIGHLIGHT,
+                bevel_dark=SHADOW,
+                field_border=SHADOW,
+                tab_highlight=TITLE_BLUE,
+                progress=TITLE_BLUE,
+            )
         self.calculator = IntegralCalculatorWindow(settings=settings)
         self.calculator.setWindowFlags(Qt.WindowType.Widget)
         self.canvas = self._build_canvas()
@@ -119,12 +176,33 @@ class StudioWindow(QMainWindow):
         bar.setObjectName("modeBar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         theme = THEMES[CLASSIC]
-        bar.setStyleSheet(
-            stylesheet(theme) + f"QWidget#modeBar {{ background: {theme['accent']}; }}"
-            f"QLabel {{ color: {theme['accent_fg']}; font-weight: bold; }}"
-            "QPushButton { min-width: 110px; padding: 3px 12px; }"
-            "QPushButton:checked { font-weight: bold; }"
-        )
+        if RETRO:
+            style = f"""
+QWidget#modeBar {{
+    background: {DESKTOP_GRAY};
+    border: 2px solid;
+    border-color: {HIGHLIGHT} #000 #000 {HIGHLIGHT};
+}}
+QLabel {{
+    background: {TITLE_BLUE}; color: white; font-weight: bold;
+    border: 1px solid;
+    border-color: {SHADOW} {HIGHLIGHT} {HIGHLIGHT} {SHADOW};
+    padding: 2px 8px;
+}}
+QPushButton {{ min-width: 100px; padding: 3px 10px; }}
+QPushButton:checked {{
+    color: {TITLE_BLUE}; font-weight: bold;
+    border-color: #000 {HIGHLIGHT} {HIGHLIGHT} #000;
+}}
+"""
+        else:
+            style = (
+                f"QWidget#modeBar {{ background: {theme['accent']}; }}"
+                f"QLabel {{ color: {theme['accent_fg']}; font-weight: bold; }}"
+                "QPushButton { min-width: 110px; padding: 3px 12px; }"
+                "QPushButton:checked { font-weight: bold; }"
+            )
+        bar.setStyleSheet(stylesheet(theme) + style)
         row = QHBoxLayout(bar)
         row.setContentsMargins(8, 4, 8, 4)
         row.setSpacing(3)
@@ -161,8 +239,12 @@ class StudioWindow(QMainWindow):
 
     def _build_menus(self) -> None:
         calculator = self.calculator
-        menus = self.menuBar()
-        mode_menu = menus.addMenu("&Mode")
+        # Move the complete menu bar. Two native bars compete for the Mac menu.
+        menus = calculator.menuBar()
+        menus.setParent(self)
+        self.setMenuBar(menus)
+        mode_menu = QMenu("&Mode", menus)
+        menus.insertMenu(calculator.file_menu.menuAction(), mode_menu)
         self.mode_actions = []
         for index, name in enumerate(MODES):
             action = QAction(name, self)
@@ -171,13 +253,6 @@ class StudioWindow(QMainWindow):
             action.triggered.connect(lambda _checked=False, mode=index: self.set_mode(mode))
             mode_menu.addAction(action)
             self.mode_actions.append(action)
-        # The calculator's menus move up into this window.
-        for menu in (calculator.file_menu, calculator.view_menu, calculator.help_menu):
-            menus.addMenu(menu)
-        # On a Mac the calculator's own menu bar would otherwise take the place of this
-        # one at the top of the screen.
-        calculator.menuBar().setNativeMenuBar(False)
-        calculator.menuBar().hide()
         about = QAction(f"About {NAME}", self)
         about.setMenuRole(QAction.MenuRole.AboutRole)
         about.triggered.connect(lambda: QMessageBox.about(self, NAME, ABOUT))
