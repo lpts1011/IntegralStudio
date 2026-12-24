@@ -1,0 +1,70 @@
+"""Both modes, from the source. The finished app has --self-test for the same."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from canvas_storage import CanvasStorage  # noqa: E402
+
+ENVIRONMENT = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+
+
+def run(*arguments, seconds=90):
+    return subprocess.run(
+        [sys.executable, *map(str, arguments)],
+        capture_output=True,
+        text=True,
+        env=ENVIRONMENT,
+        cwd=ROOT,
+        timeout=seconds,
+    )
+
+
+class StorageTests(unittest.TestCase):
+    def test_a_damaged_file_and_other_messages_do_no_harm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "new" / "canvas.json"
+            storage = CanvasStorage(path)
+            self.assertFalse(storage.note("hello"))
+            self.assertTrue(storage.note('studio-storage:["a", "</script>"]'))
+            self.assertTrue(storage.note("studio-storage:{"))
+            self.assertEqual(CanvasStorage(path).data, {"a": "</script>"})
+            self.assertNotIn("</script>", CanvasStorage(path).script())
+            for text in ("", "[1]", '{"a": 5}'):
+                path.write_text(text)
+                self.assertEqual(CanvasStorage(path).data, {})
+
+
+class StudioTests(unittest.TestCase):
+    def test_both_modes_calculate_and_keep_their_contents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            report = Path(folder) / "report.json"
+            done = run("integral_studio.py", "--self-test", report)
+            found = json.loads(report.read_text())
+        self.assertTrue(found["passed"], found.get("error"))
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(found["canvas_engines"], "SymPy, Rubi rules, FriCAS, Giac (KhiCAS)")
+
+    def test_the_mode_and_the_sheet_come_back_after_a_quick_quit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / "settings.ini"
+            first = run("tests/session.py", settings, "write").stdout.split()
+            self.assertIn("geometry", settings.read_text())
+            second = run("tests/session.py", settings, "read").stdout.split()
+        self.assertEqual(first, ["1", '["","y=x^3"]'])
+        self.assertEqual(second, first)
+
+    def test_no_engine_is_left_behind(self):
+        found = subprocess.run(["pgrep", "-f", "integral_studio.py --engine-worker"])
+        self.assertEqual(found.returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
