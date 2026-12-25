@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Classic and Retro from one snapshot of both sibling projects.
+# Build the app from one snapshot of both sibling projects.
 #
 #     packaging/build_app.sh
 #
@@ -63,36 +63,22 @@ find "$APP" \( -name '.DS_Store' -o -name '._*' \) -delete 2>/dev/null || true
 signing="$(mktemp -d "${TMPDIR:-/tmp}/integral-studio-sign.XXXXXX")"
 trap 'chmod -R u+w "$signing" 2>/dev/null; rm -rf "$signing"' EXIT
 mkdir -p "$OUTPUT"
-for edition in Classic Retro; do
-    name="Integral Studio"
-    if [[ "$edition" == Retro ]]; then
-        name="Integral Studio Retro"
-    fi
-    signed="$signing/$name.app"
-    ditto --norsrc "$APP" "$signed"
-    plist="$signed/Contents/Info.plist"
-    /usr/libexec/PlistBuddy -c "Add :StudioEdition string $edition" "$plist"
-    if [[ "$edition" == Retro ]]; then
-        /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.peichili.integralstudio.retro" "$plist"
-        /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $name" "$plist"
-        /usr/libexec/PlistBuddy -c "Set :CFBundleName $name" "$plist"
-    fi
-    xattr -cr "$signed"
-    codesign --force --deep --sign - "$signed"
-    codesign --verify --deep --strict "$signed"
-    finished="$OUTPUT/$name.app"
-    while pgrep -qf "^$finished/Contents/MacOS/"; do
-        echo "Waiting until $name is closed..."
-        sleep 5
-    done
-    if [[ -e "$finished" ]]; then
-        backup="$(mktemp -d "$PWD/build/previous-app.XXXXXX")"
-        mv "$finished" "$backup/"
-    fi
-    ditto --norsrc "$signed" "$finished"
-    # Prevent Qt adding Versions/Resources on startup and breaking the signature.
-    chmod 0555 "$finished/$WEBENGINE/Versions"
-    codesign --verify --deep --strict "$finished"
-    echo "Built $finished, version $APP_VERSION"
+signed="$signing/Integral Studio.app"
+ditto --norsrc "$APP" "$signed"
+xattr -cr "$signed"
+codesign --force --deep --sign - "$signed"
+codesign --verify --deep --strict "$signed"
+finished="$OUTPUT/Integral Studio.app"
+while pgrep -qf "^$finished/Contents/MacOS/"; do
+    echo "Waiting until Integral Studio is closed..."
+    sleep 5
 done
+if [[ -e "$finished" ]]; then
+    mv "$finished" "$(mktemp -d "$PWD/build/previous-app.XXXXXX")/"
+fi
+ditto --norsrc "$signed" "$finished"
+# Prevent Qt adding Versions/Resources on startup and breaking the signature.
+chmod 0555 "$finished/$WEBENGINE/Versions"
+codesign --verify --deep --strict "$finished"
+echo "Built $finished, version $APP_VERSION"
 rm -rf dist build/pyinstaller

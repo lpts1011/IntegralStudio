@@ -40,15 +40,13 @@ from canvas_server import CanvasServer
 from canvas_storage import CanvasStorage
 from qt_main_window import IntegralCalculatorWindow
 from qt_style import stylesheet
-from studio_paths import retro_edition
 from theme_utils import CLASSIC, THEMES
 
 NAME = "Integral Studio"
-VERSION = "1.1"
-RETRO = retro_edition()
-EDITION = "Retro" if RETRO else "Classic"
+VERSION = "1.2"
 INTEGRAL, CANVAS = 0, 1
 MODES = ("Integral", "Canvas")
+# Warm gray, as on old workstations. Both programs have a silver gray of their own.
 DESKTOP_GRAY = "#b8b6ad"
 HIGHLIGHT = "#f5f2e6"
 SHADOW = "#65645e"
@@ -75,8 +73,29 @@ html body.in-app {{
 }}
 """
 
+# The input and the results of Integral are web pages with colours of their own.
+CALCULATOR_STYLE = f"""
+:root {{
+    --page-bg: {DESKTOP_GRAY};
+    --editor-focus: {TITLE_BLUE};
+    --editor-border: {SHADOW};
+    --accent: {TITLE_BLUE};
+    --field-border: {SHADOW};
+    --soft: {PRESSED_GRAY};
+}}
+body[data-part="summary"], html:has(body[data-part="summary"]) {{ background: {DESKTOP_GRAY}; }}
+.label, .step-number, .method-picker button {{
+    background: {DESKTOP_GRAY};
+    border-color: {HIGHLIGHT} {SHADOW} {SHADOW} {HIGHLIGHT};
+}}
+.method-picker button.chosen {{
+    background: {PRESSED_GRAY};
+    border-color: {SHADOW} {HIGHLIGHT} {HIGHLIGHT} {SHADOW};
+}}
+"""
+
 ABOUT = f"""{NAME}
-Version {VERSION} · {EDITION}
+Version {VERSION}
 
 Two programs in one window:
 Integral – Integral Calculator, one integral at a time.
@@ -86,6 +105,20 @@ Both use the same engines: SymPy, the Rubi rules, FriCAS and Giac.
 Everything stays on this computer.
 
 GNU General Public License v3."""
+
+
+def _appearance(style: str) -> QWebEngineScript:
+    """Gives every page it is inserted for this style, after its own."""
+    script = QWebEngineScript()
+    script.setName("studio-appearance")
+    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+    script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+    script.setSourceCode(
+        "{ const style = document.createElement('style');"
+        f"style.textContent = {json.dumps(style)};"
+        "document.head.appendChild(style); }"
+    )
+    return script
 
 
 class CanvasPage(QWebEnginePage):
@@ -102,17 +135,7 @@ class CanvasPage(QWebEnginePage):
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setSourceCode(storage.script())
         self.scripts().insert(script)
-
-        if RETRO:
-            appearance = QWebEngineScript()
-            appearance.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
-            appearance.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
-            appearance.setSourceCode(
-                "{ const style = document.createElement('style');"
-                f"style.textContent = {json.dumps(CANVAS_STYLE)};"
-                "document.head.appendChild(style); }"
-            )
-            self.scripts().insert(appearance)
+        self.scripts().insert(_appearance(CANVAS_STYLE))
 
     def javaScriptConsoleMessage(self, level, message: str, line: int, source: str) -> None:
         if not self.storage.note(message):
@@ -136,21 +159,24 @@ class StudioWindow(QMainWindow):
         self.server = server or CanvasServer()
         self.setWindowTitle(NAME)
 
-        if RETRO:
-            # All Calculator components in this process use the Studio palette.
-            THEMES[CLASSIC].update(
-                bg=DESKTOP_GRAY,
-                panel=DESKTOP_GRAY,
-                button_bg=DESKTOP_GRAY,
-                menu_bg=DESKTOP_GRAY,
-                accent=TITLE_BLUE,
-                accent_soft=PRESSED_GRAY,
-                bevel_light=HIGHLIGHT,
-                bevel_dark=SHADOW,
-                field_border=SHADOW,
-                tab_highlight=TITLE_BLUE,
-                progress=TITLE_BLUE,
-            )
+        # All Calculator components in this process use the Studio palette.
+        THEMES[CLASSIC].update(
+            bg=DESKTOP_GRAY,
+            panel=DESKTOP_GRAY,
+            button_bg=DESKTOP_GRAY,
+            menu_bg=DESKTOP_GRAY,
+            accent=TITLE_BLUE,
+            accent_soft=PRESSED_GRAY,
+            bevel_light=HIGHLIGHT,
+            bevel_dark=SHADOW,
+            field_border=SHADOW,
+            tab_highlight=TITLE_BLUE,
+            progress=TITLE_BLUE,
+        )
+        # Its web views use the default profile, Canvas has one of its own.
+        looks = QWebEngineProfile.defaultProfile().scripts()
+        if not looks.find("studio-appearance"):
+            looks.insert(_appearance(CALCULATOR_STYLE))
         self.calculator = IntegralCalculatorWindow(settings=settings)
         self.calculator.setWindowFlags(Qt.WindowType.Widget)
         self.canvas = self._build_canvas()
@@ -176,8 +202,7 @@ class StudioWindow(QMainWindow):
         bar.setObjectName("modeBar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         theme = THEMES[CLASSIC]
-        if RETRO:
-            style = f"""
+        style = f"""
 QWidget#modeBar {{
     background: {DESKTOP_GRAY};
     border: 2px solid;
@@ -195,13 +220,6 @@ QPushButton:checked {{
     border-color: #000 {HIGHLIGHT} {HIGHLIGHT} #000;
 }}
 """
-        else:
-            style = (
-                f"QWidget#modeBar {{ background: {theme['accent']}; }}"
-                f"QLabel {{ color: {theme['accent_fg']}; font-weight: bold; }}"
-                "QPushButton { min-width: 110px; padding: 3px 12px; }"
-                "QPushButton:checked { font-weight: bold; }"
-            )
         bar.setStyleSheet(stylesheet(theme) + style)
         row = QHBoxLayout(bar)
         row.setContentsMargins(8, 4, 8, 4)

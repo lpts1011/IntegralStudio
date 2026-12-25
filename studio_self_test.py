@@ -13,7 +13,7 @@ class Check:
         from PySide6.QtWidgets import QApplication
 
         from qt_style import configure_application
-        from studio_window import EDITION, NAME, StudioWindow
+        from studio_window import NAME, StudioWindow
 
         self.app = QApplication.instance() or QApplication(["self-test"])
         configure_application(self.app)
@@ -24,7 +24,7 @@ class Check:
         self.window = StudioWindow(settings=None, server=CanvasServer(port=0))
         self.window.resize(1440, 930)
         self.window.show()
-        self.found: dict[str, object] = {"edition": EDITION}
+        self.found: dict[str, object] = {}
 
     def wait(self, ready, seconds: float, what: str):
         end = time.monotonic() + seconds
@@ -124,7 +124,7 @@ class Check:
                 self.picture(folder / f"integral_{name}.png")
 
     def canvas_mode(self, folder: Path) -> None:
-        from studio_window import CANVAS
+        from studio_window import CANVAS, DESKTOP_GRAY
 
         if self.window.canvas_loaded:
             raise AssertionError("Canvas was loaded before it was wanted")
@@ -134,9 +134,8 @@ class Check:
         if engine != "Engine: Integral Calculator":
             raise AssertionError(engine)
         background = self.script("getComputedStyle(document.body).getPropertyValue('--bg').trim()")
-        expected = "#b8b6ad" if self.found["edition"] == "Retro" else "#c0c0c0"
-        if background != expected or self.window.calculator.theme["bg"] != expected:
-            raise AssertionError(f"Edition palette: {background}, {self.window.calculator.theme}")
+        if {background, self.window.calculator.theme["bg"]} != {DESKTOP_GRAY}:
+            raise AssertionError(f"Palette: {background}, {self.window.calculator.theme}")
         self.found["palette"] = background
         self.window.canvas.setFocus()
         self.script(
