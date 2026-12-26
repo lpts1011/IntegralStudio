@@ -54,6 +54,8 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(found["canvas_critical"], "100")
         self.assertIn("Si", found["canvas_oscillatory"])
         self.assertIn("0.333333333333", found["canvas_fallback"])
+        self.assertEqual(found["exchange"], "5/3")
+        self.assertEqual(found["canvas_menus"], 7)
         self.assertEqual(found["canvas_engines"], "SymPy, Rubi rules, FriCAS, Giac (KhiCAS)")
 
     def test_the_mode_and_the_sheet_come_back_after_a_quick_quit(self):
@@ -64,6 +66,23 @@ class StudioTests(unittest.TestCase):
             second = run("tests/session.py", settings, "read").stdout.split()
         self.assertEqual(first, ["1", '["","y=x^3"]'])
         self.assertEqual(second, first)
+
+    def test_the_history_of_integral_outlasts_reset_and_quitting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / "settings.ini"
+            first = json.loads(run("tests/history.py", settings, "write").stdout)
+            second = json.loads(run("tests/history.py", settings, "read").stdout)
+            # A damaged file is no reason not to start.
+            (Path(folder) / "integral-history.json").write_text('{"version": 1, "records": [5')
+            third = json.loads(run("tests/history.py", settings, "read").stdout)
+        self.assertEqual(len(first["rows"]), 2)
+        self.assertIn("1/3", first["rows"][0])
+        self.assertIn("FriCAS agrees", first["rows"][0])
+        self.assertEqual(second["rows"], first["rows"])
+        self.assertEqual(second["refilled"], ["x^2", "0", "1", "1/3"])
+        self.assertGreater(second["steps"], 1)
+        self.assertEqual(second["cleared"], 0)
+        self.assertEqual(third["rows"], [])
 
     def test_no_engine_is_left_behind(self):
         found = subprocess.run(["pgrep", "-f", "integral_studio.py --engine-worker"])

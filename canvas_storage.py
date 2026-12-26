@@ -13,6 +13,10 @@ import os
 from pathlib import Path
 
 PREFIX = "studio-storage:"
+# Whether an integral is selected on the sheet, for the button that opens it in Integral.
+CHOSEN = "studio-chosen:"
+# Text for the clipboard, from a Copy button.
+COPY = "studio-copy:"
 SCRIPT = """
 window.studioStorage = (() => {
   const data = %s;
@@ -24,6 +28,8 @@ window.studioStorage = (() => {
     },
   };
 })();
+window.studioChosen = (yes) => console.info(`studio-chosen:${yes}`);
+window.studioCopy = (text) => console.info(`studio-copy:${text}`);
 """
 
 
