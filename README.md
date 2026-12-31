@@ -1,5 +1,9 @@
 # Integral Studio
 
+> **The Integral Studio of this repository is part of [Integral Studio](https://github.com/lpts1011/Integral-Calculator) now**, one program for the Mac and the [browser](https://lpts1011.github.io/Integral-Calculator/). Since version 2.0.0 everything new is there. This repository is kept as it was and does not change any more.
+>
+> Its versions are 1.1.2 to 1.1.6 in the [common numbering](https://github.com/lpts1011/Integral-Calculator/blob/main/docs/VERSIONS.md), with [their releases](https://github.com/lpts1011/Integral-Calculator/releases/tag/studio-v1.6).
+
 One Mac app with two modes, switched at the top left or with ⌘1 and ⌘2:
 
 ![Canvas mode in three columns: a slider for a, a circle, a line and a cosine; the circle's special points with exact coordinates such as (3√2/2, 3√2/2); and an integral with its exact value, shaded area and steps](docs/images/canvas-mode.png)
